@@ -533,6 +533,10 @@ auto Locale::preferences(Text key) const -> Vec<Text> {
 
 export namespace liintl
 {
+inline auto supports_segmenter_locale(const Locale& locale) -> bool {
+    return ! tags::likely(locale.language(), locale.script(), locale.region()).is_empty();
+}
+
 using locale_data::currency_codes;
 using locale_data::numbering_systems;
 using locale_data::collation_types;
