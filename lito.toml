@@ -1,0 +1,137 @@
+[package]
+name = "liintl"
+version = "0.1.0"
+license = "MIT OR Apache-2.0"
+authors = ["hypengw <hypengwip@gmail.com>"]
+
+[lib]
+name = "liintl"
+module = "liintl"
+archive = "liintl"
+sources = ["src/lib.cppm"]
+when = [
+  { condition = "feature.calendar", source-groups = ["calendar"] },
+  { condition = "feature.timezone", source-groups = ["timezone"] },
+  { condition = "feature.locale", source-groups = ["locale"] },
+  { condition = "feature.format", source-groups = ["format"] },
+  { condition = "feature.number", source-groups = ["number"] },
+  { condition = "feature.display", source-groups = ["display"] },
+  { condition = "feature.collation", source-groups = ["collation"] },
+  { condition = "feature.casing", source-groups = ["casing"] },
+]
+
+[features.unicode]
+default = false
+
+[features.calendar]
+default = true
+
+[features.timezone]
+default = true
+
+[features.locale]
+default = true
+
+[features.format]
+default = true
+enables = ["calendar", "locale"]
+
+[features.number]
+default = true
+enables = ["locale"]
+
+[features.display]
+default = true
+enables = ["locale"]
+
+[features.collation]
+default = true
+enables = ["locale", "unicode"]
+
+[features.casing]
+default = true
+enables = ["locale", "unicode"]
+
+[source-groups.calendar]
+sources = ["src/calendar.cppm", "src/calendar_data.cppm", "src/difference.cppm"]
+
+[source-groups.calendar-tests]
+sources = ["tests/calendar.cpp", "tests/difference.cpp"]
+
+[source-groups.timezone]
+sources = ["src/timezone.cppm", "src/timezone_data.cppm"]
+
+[source-groups.timezone-tests]
+sources = ["tests/timezone.cpp"]
+
+[source-groups.locale]
+sources = [
+  "src/locale.cppm",
+  "src/locale_data.cppm",
+  "src/list.cppm",
+  "src/patterns.cppm",
+  "src/locale_plural.cppm",
+  "src/locale_plural_data.cppm",
+]
+
+[source-groups.locale-tests]
+sources = ["tests/locale.cpp"]
+
+[source-groups.format]
+sources = ["src/format.cppm", "src/format_data.cppm", "src/interval.cppm"]
+
+[source-groups.format-tests]
+sources = ["tests/format.cpp"]
+
+[source-groups.number]
+sources = [
+  "src/number.cppm",
+  "src/number_data.cppm",
+  "src/duration.cppm",
+  "src/locale_relative.cppm",
+  "src/locale_relative_data.cppm",
+]
+
+[source-groups.number-tests]
+sources = ["tests/number.cpp"]
+
+[source-groups.display]
+sources = ["src/locale_display.cppm", "src/locale_display_data.cppm"]
+
+[source-groups.collation]
+sources = ["src/collation.cppm", "src/collation_data.cppm"]
+
+[source-groups.collation-tests]
+sources = ["tests/collation.cpp"]
+
+[source-groups.casing]
+sources = ["src/casing.cppm"]
+
+[source-groups.casing-tests]
+sources = ["tests/casing.cpp"]
+
+[profile.base]
+exceptions = false
+rtti = false
+
+[dependencies]
+rstd-std = { version = "0.1.11", pub = true }
+liunicode = { version = "0.1.3", pub = true, condition = "feature.unicode" }
+
+[dev-dependencies]
+rstd-test = { version = "0.1.11" }
+rstd-nostd = { version = "0.1.11", usage = "link" }
+
+[[test]]
+name = "liintl"
+sources = ["tests/main.cpp"]
+link-stdlib = false
+when = [
+  { condition = "feature.calendar", source-groups = ["calendar-tests"] },
+  { condition = "feature.timezone", source-groups = ["timezone-tests"] },
+  { condition = "feature.locale", source-groups = ["locale-tests"] },
+  { condition = "feature.format", source-groups = ["format-tests"] },
+  { condition = "feature.number", source-groups = ["number-tests"] },
+  { condition = "feature.collation", source-groups = ["collation-tests"] },
+  { condition = "feature.casing", source-groups = ["casing-tests"] },
+]
