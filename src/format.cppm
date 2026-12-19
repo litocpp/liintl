@@ -1,4 +1,5 @@
 export module liintl:format;
+import :table;
 import :calendar;
 import :locale;
 import :locale_data;
@@ -43,20 +44,21 @@ namespace liintl::format_data
 {
 using Text = ref<str>;
 auto token(Index index) -> Text {
-    return blocks[index / 128]
-        .get(usize(offsets[index * 2]), usize(offsets[index * 2 + 1]))
+    return table_at(blocks, index / 128)
+        .get(usize(table_at(offsets, index * 2)), usize(table_at(offsets, index * 2 + 1)))
         .unwrap();
 }
 
-auto match(const Locale& locale) -> const Data* {
-    const Data* base     = nullptr;
-    auto        language = locale.language();
+auto match(const Locale& locale) -> Option<ref<Data>> {
+    Option<ref<Data>> base;
+    auto              language = locale.language();
     for (auto& data : locales) {
         auto name = token(data.tag);
         if (language == name)
-            base = &data;
+            base = Some(ref<Data>::from_ref(data));
         else if (auto split = name.split_once("-"_str)) {
-            if (language == split->get<0>() && locale.region() == split->get<1>()) return &data;
+            if (language == split->get<0>() && locale.region() == split->get<1>())
+                return Some(ref<Data>::from_ref(data));
         }
     }
     return base;
@@ -66,7 +68,7 @@ auto match(const Locale& locale) -> const Data* {
 namespace liintl
 {
 auto supports_date_locale(const Locale& locale) -> bool {
-    return format_data::match(locale);
+    return format_data::match(locale).is_some();
 }
 } // namespace liintl
 
@@ -121,19 +123,20 @@ struct NumberWriter {
     char32_t symbols[10] {};
     explicit NumberWriter(Text name): system(name) {
         unsigned i = 0;
-        for (auto cp : locale_data::digits.lookup(name).chars()) symbols[i++] = cp.to_primitive();
+        for (auto cp : locale_data::digits.lookup(name).chars())
+            table_at(symbols, i++) = cp.to_primitive();
     }
     void append(String& out, unsigned number, unsigned minimum = 1) const {
         unsigned char digits[10];
         unsigned      count = 0;
         do {
-            digits[count++] = number % 10;
+            table_at(digits, count++) = number % 10;
             number /= 10;
         } while (number || count < minimum);
         while (count) {
-            auto value = digits[--count];
-            if (symbols[0])
-                out.push(symbols[value]);
+            auto value = table_at(digits, --count);
+            if (table_at(symbols, 0))
+                out.push(table_at(symbols, value));
             else
                 out.push_ascii(u8('0' + value));
         }
@@ -173,16 +176,16 @@ struct Writer {
             unsigned lo = 0, hi = sizeof(zones) / sizeof(zones[0]);
             while (lo < hi) {
                 auto  i    = (lo + hi) / 2;
-                auto& z    = zones[i];
+                auto& z    = table_at(zones, i);
                 auto  name = token(z.name);
                 if (input.time_zone < name)
                     hi = i;
                 else if (input.time_zone > name)
                     lo = i + 1;
                 else {
-                    auto names = zone_names[data.zones[i]];
-                    auto kind  = generic ? 2 : input.offset_seconds == z.offset ? 0 : 1;
-                    auto label = token(names[(wide ? 3 : 0) + kind]);
+                    auto& names = table_at(zone_names, table_at(data.zones, i));
+                    auto  kind  = generic ? 2 : input.offset_seconds == z.offset ? 0 : 1;
+                    auto  label = token(table_at(names, (wide ? 3 : 0) + kind));
                     if (! label.is_empty()) {
                         emit("timeZoneName"_str, label);
                         return;
@@ -214,20 +217,20 @@ struct Writer {
         if (separator) {
             auto digits  = numbers.system;
             auto variant = digits == "arab"_str ? 1 : digits == "arabext"_str ? 2 : 0;
-            emit("literal"_str, token(data.decimal[variant]));
+            emit("literal"_str, token(table_at(data.decimal, variant)));
         }
         unsigned part = unsigned(input.nanoseconds % 1000000000);
         for (unsigned i = n; i < 9; ++i) part /= 10;
         number("fractionalSecond"_str, part, n);
     }
     void pattern(Index index) {
-        auto  sequence = patterns[index];
+        auto  sequence = table_at(patterns, index);
         auto  id       = options.calendar;
-        auto& names    = data.calendars[calendar_set(id)];
+        auto& names    = table_at(data.calendars, calendar_set(id));
         auto  time     = unsigned(input.nanoseconds / 1000000000);
         auto  hour     = time / 3600;
         for (unsigned i = 0; i < sequence.count; ++i) {
-            auto [field, len] = tokens[sequence.start + i];
+            auto [field, len] = table_at(tokens, sequence.start + i);
             auto padded       = [&](Text option) {
                 return len == 2 || option == "2-digit"_str ? 2 : 1;
             };
@@ -240,15 +243,16 @@ struct Writer {
                     kind = CalendarId::Gregorian;
                     era  = date.year > 0 ? "ce"_str : "bce"_str;
                 }
-                auto group = data.calendars[calendar_set(kind)].eras[width(options.era, len)];
-                auto label = token(eras[group][era_index(kind, era)]);
+                auto group = table_at(table_at(data.calendars, calendar_set(kind)).eras,
+                                      width(options.era, len));
+                auto label = token(table_at(table_at(eras, group), era_index(kind, era)));
                 emit("era"_str, label.is_empty() ? era : label);
                 break;
             }
             case 'U': {
-                auto& lunar = data.lunar[id == CalendarId::Dangi];
+                auto& lunar = table_at(data.lunar, id == CalendarId::Dangi);
                 auto  index = ((date.year - 1984) % 60 + 60) % 60;
-                emit("yearName"_str, token(lunar.years[index]));
+                emit("yearName"_str, token(table_at(lunar.years, index)));
                 break;
             }
             case 'r':
@@ -276,11 +280,11 @@ struct Writer {
                     size    = 1;
                 }
                 auto  position = numeric ? 0 : size + 1;
-                auto& leap     = data.lunar[id == CalendarId::Dangi].leap[position];
+                auto& leap = table_at(table_at(data.lunar, id == CalendarId::Dangi).leap, position);
                 auto  marked =
                     date.code.leap && (id == CalendarId::Chinese || id == CalendarId::Dangi);
                 String result;
-                if (marked) result.push_str(token(leap[0]));
+                if (marked) result.push_str(token(table_at(leap, 0)));
                 if (numeric)
                     numbers.append(result, date.code.number, padded(month));
                 else {
@@ -293,14 +297,14 @@ struct Writer {
                         else if (date.code.number >= 6)
                             ++m;
                     }
-                    auto set   = names.months[field == 'L'][size];
-                    auto label = token(months[set][m]);
+                    auto set   = table_at(table_at(names.months, field == 'L'), size);
+                    auto label = token(table_at(table_at(months, set), m));
                     if (label.is_empty())
                         numbers.append(result, date.month);
                     else
                         result.push_str(label);
                 }
-                if (marked) result.push_str(token(leap[1]));
+                if (marked) result.push_str(token(table_at(leap, 1)));
                 out.push(Part { "month"_str, rstd::move(result) });
                 break;
             }
@@ -308,7 +312,9 @@ struct Writer {
             case 'E':
             case 'c': {
                 auto weekday = unsigned(((input.days + 4) % 7 + 7) % 7);
-                emit("weekday"_str, token(data.weekdays[width(options.weekday, len)][weekday]));
+                emit(
+                    "weekday"_str,
+                    token(table_at(table_at(data.weekdays, width(options.weekday, len)), weekday)));
                 break;
             }
             case 'H':
@@ -329,19 +335,21 @@ struct Writer {
                 break;
             case 'B': {
                 auto i = 2 * hour + (input.nanoseconds % 3600000000000 != 0);
-                emit("dayPeriod"_str, token(data.periods[width(options.day_period, len)][i]));
+                emit("dayPeriod"_str,
+                     token(table_at(table_at(data.periods, width(options.day_period, len)), i)));
                 break;
             }
-            case 'a': emit("dayPeriod"_str, token(data.am_pm[hour / 12])); break;
+            case 'a': emit("dayPeriod"_str, token(table_at(data.am_pm, hour / 12))); break;
             case 'z': zone(options.time_zone_name, len); break;
             }
         }
     }
     auto date_pattern() const -> Index {
-        auto& o     = options;
-        auto& dates = date_patterns[data.calendars[calendar_set(o.calendar)].patterns];
+        auto& o = options;
+        auto& dates =
+            table_at(date_patterns, table_at(data.calendars, calendar_set(o.calendar)).patterns);
         if (! o.date_style.is_empty() && ! o.year_month && ! o.month_day)
-            return dates[64 + style(o.date_style)];
+            return table_at(dates, 64 + style(o.date_style));
         unsigned mask = 0;
         if (! o.date_style.is_empty())
             mask = (o.year_month ? 3u : 6u) | (o.date_style == "short"_str ? 0u : 32u);
@@ -354,7 +362,7 @@ struct Writer {
             if (o.month == "long"_str || o.month == "short"_str || o.month == "narrow"_str)
                 mask |= 32;
         }
-        return dates[mask];
+        return table_at(dates, mask);
     }
     auto time_pattern() const -> Index {
         bool  twelve = cycle == "h11"_str || cycle == "h12"_str;
@@ -362,7 +370,7 @@ struct Writer {
         if (! o.time_style.is_empty()) {
             auto mode = style(o.time_style);
             if (o.plain && mode < 2) mode = 2;
-            return data.time_styles[mode + (twelve ? 4 : 0)];
+            return table_at(data.time_styles, mode + (twelve ? 4 : 0));
         }
         unsigned mask = 0;
         if (! o.hour.is_empty()) mask |= 1;
@@ -371,7 +379,7 @@ struct Writer {
         if (twelve) mask |= 8;
         if (! o.day_period.is_empty()) mask |= 16;
         if (! o.time_zone_name.is_empty()) mask |= 32;
-        return data.times[mask];
+        return table_at(data.times, mask);
     }
     auto render() -> Vec<Part> {
         auto date_index = date_pattern(), time_index = time_pattern();
@@ -382,7 +390,7 @@ struct Writer {
         };
         if (date_index && time_present) {
             auto mode = options.date_style.is_empty() ? 2 : style(options.date_style);
-            auto join = data.join[mode];
+            auto join = table_at(data.join, mode);
             emit("literal"_str, token(join.prefix));
             if (join.time_first)
                 time();
@@ -408,7 +416,7 @@ namespace liintl
 auto format_datetime(const Locale& locale, DateTimeInput input, const DateTimeOptions& options)
     -> Vec<Part> {
     auto data = format_data::match(locale);
-    if (! data) data = format_data::locales;
+    if (! data) data = Some(ref<format_data::Data>::from_ref(table_at(format_data::locales, 0)));
     auto cycle  = options.hour_cycle;
     auto digits = options.numbering_system;
     if (cycle.is_empty()) {
@@ -419,7 +427,7 @@ auto format_datetime(const Locale& locale, DateTimeInput input, const DateTimeOp
         auto preferences = locale.preferences("nu"_str);
         digits           = preferences.is_empty() ? "latn"_str : preferences[usize()];
     }
-    return format_data::Writer { *data,
+    return format_data::Writer { data->get(),
                                  options,
                                  input,
                                  fields(options.calendar, input.days),

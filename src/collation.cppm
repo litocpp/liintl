@@ -1,4 +1,5 @@
 export module liintl:collation;
+import :table;
 import :locale;
 import :collation_data;
 import liunicode;
@@ -70,54 +71,54 @@ auto select(const Collator& collator) -> const Table& {
         name = "en-u-co-eor"_str;
     for (auto& table : tables)
         if (name == table.name) return table;
-    return tables[0];
+    return table_at(tables, 0);
 }
 
-auto contraction(const Table& table, slice<unsigned> input, usize i) -> const Match* {
+auto contraction(const Table& table, slice<unsigned> input, usize i) -> Option<Match> {
     auto     cp = input[i];
     unsigned lo = table.begin_match, hi = table.end_match;
     while (lo < hi) {
         auto mid = (lo + hi) / 2;
-        if (matches[mid].prefix < cp)
+        if (table_at(matches, mid).prefix < cp)
             lo = mid + 1;
         else
             hi = mid;
     }
-    const Match* longest = nullptr;
-    while (lo < table.end_match && matches[lo].prefix == cp) {
-        auto& m = matches[lo++];
+    Option<Match> longest;
+    while (lo < table.end_match && table_at(matches, lo).prefix == cp) {
+        auto& m = table_at(matches, lo++);
         if (usize(m.length) > input.len() - i || (longest && longest->length >= m.length)) continue;
         unsigned n = 1;
-        while (n < m.length && input[i + usize(n)] == sequences[m.offset + n]) ++n;
-        if (n == m.length) longest = &m;
+        while (n < m.length && input[i + usize(n)] == table_at(sequences, m.offset + n)) ++n;
+        if (n == m.length) longest = Some(Match(m));
     }
     return longest;
 }
 
-auto lookup(const Table& table, unsigned cp) -> const Row* {
+auto lookup(const Table& table, unsigned cp) -> Option<Row> {
     unsigned lo = table.first, hi = table.last;
     while (lo < hi) {
         auto mid = (lo + hi) / 2;
-        if (cp < rows[mid].first)
+        if (cp < table_at(rows, mid).first)
             hi = mid;
-        else if (cp > rows[mid].last)
+        else if (cp > table_at(rows, mid).last)
             lo = mid + 1;
         else
-            return &rows[mid];
+            return Some(Row(table_at(rows, mid)));
     }
-    return nullptr;
+    return None();
 }
 
 auto digit(unsigned cp) -> int {
     unsigned lo = 0, hi = sizeof(zero_digits) / sizeof(zero_digits[0]);
     while (lo < hi) {
         auto mid = (lo + hi) / 2;
-        if (cp < zero_digits[mid])
+        if (cp < table_at(zero_digits, mid))
             hi = mid;
-        else if (cp >= zero_digits[mid] + 10)
+        else if (cp >= table_at(zero_digits, mid) + 10)
             lo = mid + 1;
         else
-            return int(cp - zero_digits[mid]);
+            return int(cp - table_at(zero_digits, mid));
     }
     return -1;
 }
@@ -158,7 +159,7 @@ struct Key {
                 tertiary.push(unsigned(upper && ! continuation && p ? t ^ 0x80 : t));
         };
         auto many = [&](unsigned start, unsigned count) {
-            for (unsigned j = 0; j < count; ++j) element(sequences[start + j]);
+            for (unsigned j = 0; j < count; ++j) element(table_at(sequences, start + j));
         };
         for (usize i {}; i < input.len();) {
             auto cp = input[i];
@@ -168,14 +169,14 @@ struct Key {
                 continue;
             }
             auto match = contraction(table, input, i);
-            if (! match && &table != tables) match = contraction(tables[0], input, i);
+            if (! match && &table != tables) match = contraction(table_at(tables, 0), input, i);
             if (match) {
                 many(match->weights, match->count);
                 i += usize(match->length);
             } else {
                 ++i;
                 auto row = lookup(table, cp);
-                if (! row && &table != tables) row = lookup(tables[0], cp);
+                if (! row && &table != tables) row = lookup(table_at(tables, 0), cp);
                 if (! row) {
                     // Keep unassigned scalars and untailored ideographs distinct.
                     variable = false;

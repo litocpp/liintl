@@ -1,4 +1,5 @@
 export module liintl:timezone;
+import :table;
 import :timezone_data;
 import rstd;
 using namespace rstd::prelude;
@@ -31,7 +32,7 @@ auto interval(const Zone& zone, Seconds t) -> Interval {
     auto lo = zone.start, hi = lo + zone.length;
     while (lo < hi) {
         auto mid = lo + (hi - lo) / 2;
-        if (transitions[mid] <= t)
+        if (table_at(transitions, mid) <= t)
             lo = mid + 1;
         else
             hi = mid;
@@ -39,15 +40,15 @@ auto interval(const Zone& zone, Seconds t) -> Interval {
     if (lo < zone.start + zone.length || ! zone.recurrence) {
         Interval result { zone.initial, None(), None() };
         if (lo > zone.start) {
-            result.start  = Some(Seconds(transitions[lo - 1]));
-            result.offset = offsets[lo - 1];
+            result.start  = Some(Seconds(table_at(transitions, lo - 1)));
+            result.offset = table_at(offsets, lo - 1);
         }
-        if (lo < zone.start + zone.length) result.end = Some(Seconds(transitions[lo]));
+        if (lo < zone.start + zone.length) result.end = Some(Seconds(table_at(transitions, lo)));
         return result;
     }
 
     // Evaluate the POSIX tail in a single Gregorian cycle to avoid overflowing years.
-    auto&   rules  = cycles[zone.recurrence - 1];
+    auto&   rules  = table_at(cycles, zone.recurrence - 1);
     auto    local  = t % cycle;
     auto    year   = rstd::time::calendar_date_from_days(i64(local / day)).unwrap().year;
     auto    a      = rule_time(rules.start, year);
@@ -67,9 +68,9 @@ auto interval(const Zone& zone, Seconds t) -> Interval {
         offset = last.offset;
     }
     auto from = (t - local) + begin;
-    if (from < transitions[lo - 1]) {
-        from   = transitions[lo - 1];
-        offset = offsets[lo - 1];
+    if (from < table_at(transitions, lo - 1)) {
+        from   = table_at(transitions, lo - 1);
+        offset = table_at(offsets, lo - 1);
     }
     Interval result { offset, Some(from), None() };
     if (t <= i64::MAX.to_primitive() - (end - local)) result.end = Some(t + (end - local));
@@ -121,7 +122,7 @@ class TimeZoneId {
         unsigned lo = 0, hi = sizeof(tzdb::names) / sizeof(*tzdb::names);
         while (lo < hi) {
             auto mid   = lo + (hi - lo) / 2;
-            auto order = tzdb::compare_name(input, tzdb::names[mid].identifier);
+            auto order = tzdb::compare_name(input, table_at(tzdb::names, mid).identifier);
             if (! order) return Some(TimeZoneId(mid));
             if (order > 0)
                 lo = mid + 1;
@@ -131,20 +132,20 @@ class TimeZoneId {
         return None();
     }
     auto interval(rstd::int64_t t) const -> tzdb::Interval {
-        return tzdb::interval(tzdb::zones[tzdb::names[index_].zone], t);
+        return tzdb::interval(table_at(tzdb::zones, table_at(tzdb::names, index_).zone), t);
     }
 
 public:
     TimeZoneId() = default;
     static auto parse(ref<str> name) -> Option<TimeZoneId> { return lookup(name.as_bytes()); }
     static auto parse(slice<u16> name) -> Option<TimeZoneId> { return lookup(name); }
-    auto        name() const -> ref<str> { return tzdb::names[index_].identifier; }
-    auto        region() const -> ref<str> { return tzdb::names[index_].region; }
+    auto        name() const -> ref<str> { return table_at(tzdb::names, index_).identifier; }
+    auto        region() const -> ref<str> { return table_at(tzdb::names, index_).region; }
     auto        primary_name() const -> ref<str> {
-        return tzdb::names[tzdb::names[index_].primary].identifier;
+        return table_at(tzdb::names, table_at(tzdb::names, index_).primary).identifier;
     }
     auto operator==(TimeZoneId other) const -> bool {
-        return tzdb::names[index_].primary == tzdb::names[other.index_].primary;
+        return table_at(tzdb::names, index_).primary == table_at(tzdb::names, other.index_).primary;
     }
     auto offset_at(rstd::int64_t epoch_seconds) const -> int {
         return interval(epoch_seconds).offset;

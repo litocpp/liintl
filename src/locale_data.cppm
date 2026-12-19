@@ -7,14 +7,18 @@ using namespace rstd::literals;
 
 export namespace liintl::locale_data {
 struct Table {
-    const ref<str> *blocks;
-    const unsigned short *offsets;
+    slice<ref<str>> blocks;
+    slice<unsigned short> offsets;
     unsigned count;
+    template<rstd::size_t B, rstd::size_t O>
+    constexpr Table(const ref<str> (&text)[B], const unsigned short (&ranges)[O], unsigned n)
+        : blocks(slice<ref<str>>::from_array(text)),
+          offsets(slice<unsigned short>::from_array(ranges)), count(n) {}
     auto lookup(ref<str> key) const -> ref<str> {
         unsigned first{}, last = count;
         while (first < last) {
             unsigned mid = (first + last) / 2;
-            auto line = blocks[mid / 256].get(usize(offsets[2*mid]), usize(offsets[2*mid + 1])).unwrap();
+            auto line = blocks[usize(mid / 256)].get(usize(offsets[usize(2*mid)]), usize(offsets[usize(2*mid + 1)])).unwrap();
             auto [k, v] = line.split_once("="_str).unwrap();
             if (k == key) return v;
             if (k < key) first = mid + 1;

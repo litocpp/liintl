@@ -1,4 +1,5 @@
 export module liintl:locale;
+import :table;
 import :locale_data;
 import rstd;
 using namespace rstd::prelude;
@@ -63,7 +64,6 @@ auto join(Text a, Text b, Text c = {}, Text d = {}) -> String {
 }
 struct Parts {
     Vec<Text> tokens;
-    usize     pos {};
     auto      read(Text s, Text sep = "-"_str) -> bool {
         while (! s.is_empty()) {
             auto p    = s.split_once(sep);
@@ -77,11 +77,10 @@ struct Parts {
         }
         return false;
     }
-    auto peek() const -> Text { return pos < tokens.len() ? tokens[pos] : Text {}; }
-    auto take() -> Text { return tokens[pos++]; }
-    auto collect(unsigned minimum) -> String {
+    auto peek(usize pos) const -> Text { return pos < tokens.len() ? tokens[pos] : Text {}; }
+    auto collect(usize& pos, unsigned minimum) const -> String {
         String result;
-        while (peek().len() >= usize(minimum)) append(result, take());
+        while (peek(pos).len() >= usize(minimum)) append(result, tokens[pos++]);
         return result;
     }
 };
@@ -144,7 +143,7 @@ constexpr Text weekdays[] = { "sun"_str, "mon"_str, "tue"_str, "wed"_str,
                               "thu"_str, "fri"_str, "sat"_str, "sun"_str };
 auto           day_number(Text s) -> int {
     for (int i = 1; i <= 7; ++i)
-        if (s == weekdays[i]) return i;
+        if (s == table_at(weekdays, i)) return i;
     return 0;
 }
 } // namespace liintl::tags
@@ -162,43 +161,44 @@ class Locale {
     String             attributes_, private_use_;
     Vec<tags::Keyword> extensions_, keywords_;
 
-    auto read_base(tags::Parts& parts) -> bool {
-        if (! tags::language(parts.peek())) return false;
-        language_ = String::make(parts.take());
-        if (tags::script(parts.peek())) script_ = tags::change_case(parts.take(), 1);
-        if (tags::region(parts.peek())) region_ = tags::change_case(parts.take(), 2);
+    auto read_base(const tags::Parts& parts, usize& pos) -> bool {
+        if (! tags::language(parts.peek(pos))) return false;
+        language_ = String::make(parts.tokens[pos++]);
+        if (tags::script(parts.peek(pos))) script_ = tags::change_case(parts.tokens[pos++], 1);
+        if (tags::region(parts.peek(pos))) region_ = tags::change_case(parts.tokens[pos++], 2);
         Vec<Text> variants;
-        while (tags::variant(parts.peek()))
-            if (! tags::sorted_insert(variants, parts.take())) return false;
+        while (tags::variant(parts.peek(pos)))
+            if (! tags::sorted_insert(variants, parts.tokens[pos++])) return false;
         variants_ = tags::joined(variants);
         canonicalize();
         return true;
     }
 
-    auto read_keywords(tags::Parts& parts) -> bool {
+    auto read_keywords(const tags::Parts& parts, usize& pos) -> bool {
         Vec<Text> attributes;
-        while (parts.peek().len() >= usize(3)) tags::sorted_insert(attributes, parts.take());
+        while (parts.peek(pos).len() >= usize(3))
+            tags::sorted_insert(attributes, parts.tokens[pos++]);
         attributes_ = tags::joined(attributes);
-        while (parts.peek().len() == usize(2)) {
-            auto name = parts.take();
+        while (parts.peek(pos).len() == usize(2)) {
+            auto name = parts.tokens[pos++];
             if (! tags::alpha(name[usize(1)])) return false;
-            auto value = parts.collect(3);
+            auto value = parts.collect(pos, 3);
             tags::insert(keywords_, name, tags::canonical_type(name, value));
         }
         return ! attributes_.is_empty() || ! keywords_.is_empty();
     }
 
-    auto read_transform(tags::Parts& parts) -> Option<String> {
+    auto read_transform(const tags::Parts& parts, usize& pos) -> Option<String> {
         String out;
-        if (tags::language(parts.peek())) {
+        if (tags::language(parts.peek(pos))) {
             Locale base;
-            if (! base.read_base(parts)) return None();
+            if (! base.read_base(parts, pos)) return None();
             out = tags::change_case(base.base_name());
         }
         Vec<tags::Keyword> fields;
-        while (parts.peek().len() == usize(2)) {
-            auto name  = parts.take();
-            auto value = parts.collect(3);
+        while (parts.peek(pos).len() == usize(2)) {
+            auto name  = parts.tokens[pos++];
+            auto value = parts.collect(pos, 3);
             if (! tags::alpha(name[usize()]) || ! tags::digit(name[usize(1)]) || value.is_empty())
                 return None();
             tags::insert(fields, name, tags::canonical_type(name, value, false));
@@ -231,24 +231,25 @@ public:
         if (! tag.is_ascii()) return None();
         auto        lower = tags::change_case(tag);
         tags::Parts parts;
+        usize       pos {};
         Locale      result;
-        if (! parts.read(lower) || ! result.read_base(parts)) return None();
-        while (! parts.peek().is_empty()) {
-            auto name = parts.take();
+        if (! parts.read(lower) || ! result.read_base(parts, pos)) return None();
+        while (! parts.peek(pos).is_empty()) {
+            auto name = parts.tokens[pos++];
             if (name.len() != usize(1)) return None();
             if (name == "x"_str) {
-                result.private_use_ = parts.collect(1);
+                result.private_use_ = parts.collect(pos, 1);
                 if (result.private_use_.is_empty()) return None();
             } else if (name == "u"_str) {
                 if (! result.keywords_.is_empty() || ! result.attributes_.is_empty() ||
-                    ! result.read_keywords(parts))
+                    ! result.read_keywords(parts, pos))
                     return None();
             } else if (name == "t"_str) {
-                auto transform = result.read_transform(parts);
+                auto transform = result.read_transform(parts, pos);
                 if (! transform || ! tags::insert(result.extensions_, name, rstd::move(*transform)))
                     return None();
             } else {
-                auto value = parts.collect(2);
+                auto value = parts.collect(pos, 2);
                 if (value.is_empty() || ! tags::insert(result.extensions_, name, rstd::move(value)))
                     return None();
             }
@@ -342,7 +343,7 @@ public:
         auto k = tags::change_case(key);
         if (k.as_str() == "fw"_str && value.len() == usize(1) && value[usize()] >= u8('0') &&
             value[usize()] <= u8('7'))
-            value = tags::weekdays[value[usize()].to_primitive() - '0'];
+            value = table_at(tags::weekdays, value[usize()].to_primitive() - '0');
         tags::Parts parts;
         if (! parts.read(value)) return false;
         for (auto v : parts.tokens)
@@ -395,11 +396,12 @@ void Locale::canonicalize() {
     auto substitute = [&](Text value, bool consume_region) {
         tags::Parts replacement;
         if (! replacement.read(value)) return;
-        auto lang = replacement.take();
+        usize pos {};
+        auto  lang = replacement.tokens[pos++];
         if (lang != "und"_str) language_ = String::make(lang);
         if (consume_region) region_ = {};
-        while (! replacement.peek().is_empty()) {
-            auto next = replacement.take();
+        while (! replacement.peek(pos).is_empty()) {
+            auto next = replacement.tokens[pos++];
             if (tags::script(next) && script_.is_empty()) script_ = String::make(next);
             if (tags::region(next) && region_.is_empty()) region_ = String::make(next);
         }
@@ -433,7 +435,7 @@ void Locale::canonicalize() {
     if (! regions.is_empty()) {
         tags::Parts choices, likely;
         choices.read(regions, " "_str);
-        region_ = String::make(choices.peek());
+        region_ = String::make(choices.peek(usize()));
         if (choices.tokens.len() > usize(1) && likely.read(tags::likely(language_, script_, {}))) {
             for (auto item : choices.tokens)
                 if (item == likely.tokens[usize(2)]) region_ = String::make(item);
@@ -444,7 +446,9 @@ auto Locale::maximize() const -> Locale {
     auto        out = clone();
     tags::Parts parts;
     if (parts.read(tags::likely(language_, script_, region_))) {
-        auto language = parts.take(), script = parts.take(), region = parts.take();
+        auto language = parts.tokens[usize()];
+        auto script   = parts.tokens[usize(1)];
+        auto region   = parts.tokens[usize(2)];
         if (language_.as_str() == "und"_str) out.language_ = String::make(language);
         if (script_.is_empty() || script_.as_str() == "Zzzz"_str)
             out.script_ = String::make(script);

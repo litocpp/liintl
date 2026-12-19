@@ -1,4 +1,5 @@
 export module liintl:locale_plural;
+import :table;
 import :locale;
 import :locale_plural_data;
 import rstd;
@@ -12,8 +13,8 @@ auto lookup(const Entry (&table)[N], ref<str> name) -> int {
     unsigned begin = 0, end = N;
     while (begin < end) {
         auto mid = (begin + end) / 2;
-        if (table[mid].name == name) return int(table[mid].rules);
-        if (table[mid].name < name)
+        if (table_at(table, mid).name == name) return int(table_at(table, mid).rules);
+        if (table_at(table, mid).name < name)
             begin = mid + 1;
         else
             end = mid;
@@ -45,7 +46,7 @@ enum class PluralCategory
     Other
 };
 inline auto plural_name(PluralCategory category) -> ref<str> {
-    return plural_categories[unsigned(category)];
+    return table_at(plural_categories, unsigned(category));
 }
 inline auto supports_plural_locale(const Locale& locale) -> bool {
     return plural_data::lookup(plural_data::plurals, locale.language()) >= 0 ||
@@ -61,7 +62,7 @@ public:
           ranges_(plural_data::resolve(plural_data::ranges, locale)) {}
 
     auto includes(PluralCategory category) const -> bool {
-        return (plural_data::masks[id_] & (1u << unsigned(category))) != 0;
+        return (table_at(plural_data::masks, id_) & (1u << unsigned(category))) != 0;
     }
     auto select(ref<str> digits, int point, int exponent = 0) const -> PluralCategory {
         // All CLDR divisors divide 10^6. Preserve both the low digits and large-value comparisons.
@@ -91,8 +92,8 @@ public:
     }
     auto range(PluralCategory start, PluralCategory end) const -> PluralCategory {
         if (ranges_ < 0) return PluralCategory::Other;
-        return PluralCategory(
-            plural_data::range_result[ranges_][unsigned(start) * 6 + unsigned(end)]);
+        return PluralCategory(table_at(table_at(plural_data::range_result, ranges_),
+                                       unsigned(start) * 6 + unsigned(end)));
     }
 };
 } // namespace liintl

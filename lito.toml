@@ -8,7 +8,7 @@ authors = ["hypengw <hypengwip@gmail.com>"]
 name = "liintl"
 module = "liintl"
 archive = "liintl"
-sources = ["src/lib.cppm"]
+sources = ["src/lib.cppm", "src/table.cppm"]
 when = [
   { condition = "feature.calendar", source-groups = ["calendar"] },
   { condition = "feature.timezone", source-groups = ["timezone"] },

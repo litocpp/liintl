@@ -1,4 +1,5 @@
 export module liintl:calendar;
+import :table;
 import :calendar_data;
 import rstd;
 
@@ -34,7 +35,7 @@ inline constexpr ref<str> calendar_names[] = {
 };
 
 constexpr auto calendar_name(CalendarId id) -> ref<str> {
-    return calendar_names[unsigned(id)];
+    return table_at(calendar_names, unsigned(id));
 }
 
 inline auto calendar_id(ref<str> name) -> Option<CalendarId> {
@@ -50,7 +51,7 @@ inline auto calendar_id(ref<str> name) -> Option<CalendarId> {
     if (matches("islamicc"_str)) return Some(CalendarId::IslamicCivil);
     if (matches("ethiopic-amete-alem"_str)) return Some(CalendarId::Ethioaa);
     for (unsigned i = 0; i < sizeof(calendar_names) / sizeof(calendar_names[0]); ++i)
-        if (matches(calendar_names[i])) return Some(CalendarId(i));
+        if (matches(table_at(calendar_names, i))) return Some(CalendarId(i));
     return None();
 }
 
@@ -207,7 +208,7 @@ constexpr auto approximate_year(CalendarId id, I year) -> calendar_data::LunarYe
 
 constexpr auto asian_year(CalendarId id, I year) -> calendar_data::LunarYear {
     if (year < 1900 || year > 2102) return approximate_year(id, year);
-    return (id == Dangi ? calendar_data::korea : calendar_data::china)[year - 1900];
+    return table_at((id == Dangi ? calendar_data::korea : calendar_data::china), year - 1900);
 }
 
 constexpr auto year_start(CalendarId id, I year) -> I {
@@ -219,7 +220,8 @@ constexpr auto year_start(CalendarId id, I year) -> I {
     case Ethiopic:
     case Coptic: return (id == Coptic ? -615558 : -716367) + (year - 1) * 365 + floor_div(year, 4);
     case IslamicUmalqura:
-        if (year >= 1300 && year <= 1600) return calendar_data::umm_al_qura[year - 1300].first;
+        if (year >= 1300 && year <= 1600)
+            return table_at(calendar_data::umm_al_qura, year - 1300).first;
         [[fallthrough]];
     case IslamicCivil:
     case IslamicTbla:
@@ -269,7 +271,7 @@ struct Year {
         } else if (id == Hebrew && days > 360)
             inserted = 6;
         else if (id == IslamicUmalqura && year >= 1300 && year <= 1600)
-            long_months = calendar_data::umm_al_qura[year - 1300].long_months;
+            long_months = table_at(calendar_data::umm_al_qura, year - 1300).long_months;
     }
 
     constexpr auto months() const -> unsigned { return inserted || coptic_cycle(id) ? 13 : 12; }

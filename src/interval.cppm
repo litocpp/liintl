@@ -1,4 +1,5 @@
 export module liintl:interval;
+import :table;
 import :locale;
 import :list;
 import :format;
@@ -23,7 +24,7 @@ inline auto
 date_range(const Locale& locale, const DateTimeOptions& options, Vec<Part> left, Vec<Part> right)
     -> DateRange {
     auto row = patterns::lookup(locale);
-    if (! row) row = &patterns::patterns[0];
+    if (! row) row = Some(ref<patterns::Data>::from_ref(table_at(patterns::patterns, 0)));
     auto same = [&](usize i) {
         return left[i].type == right[i].type && left[i].value == right[i].value;
     };
@@ -50,7 +51,7 @@ date_range(const Locale& locale, const DateTimeOptions& options, Vec<Part> left,
                 }
             }
             if (! year) {
-                auto pattern = month ? row->month_range : row->day_range;
+                auto pattern = month ? row->get().month_range : row->get().day_range;
                 auto shared  = [&](ref<str> type) {
                     if (type == "literal"_str) return true;
                     unsigned char key = type == "month"_str ? 'M' : type == "year"_str ? 'y' : 0;
@@ -75,7 +76,7 @@ date_range(const Locale& locale, const DateTimeOptions& options, Vec<Part> left,
     range.start = prefix;
     for (usize i {}; i < size - suffix; ++i) range.pieces.push(rstd::move(left[i]));
     range.separator = range.pieces.len();
-    range.pieces.push(Part { "literal"_str, String::make(row->range) });
+    range.pieces.push(Part { "literal"_str, String::make(row->get().range) });
     for (auto i = prefix; i < right.len(); ++i) range.pieces.push(rstd::move(right[i]));
     range.end = range.pieces.len() - suffix;
     return range;
