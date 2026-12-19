@@ -1,0 +1,12 @@
+<release version="0.1.0" date="2026-12-19">
+  <description>
+    <ul>
+      <li>Convert dates between calendars and calculate differences between dates.</li>
+      <li>Look up time zone transitions and resolve ambiguous local times.</li>
+      <li>Parse locale identifiers, resolve language and region preferences, and check segmenter locale support using likely subtags.</li>
+      <li>Format dates, intervals, numbers, durations, lists, and relative times for different locales.</li>
+      <li>Look up localized display names and select plural categories.</li>
+      <li>Support locale-specific collation and case conversion.</li>
+    </ul>
+  </description>
+</release>
