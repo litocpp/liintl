@@ -32,6 +32,7 @@ struct Part {
 
 auto format_datetime(const Locale&, DateTimeInput, const DateTimeOptions&) -> Vec<Part>;
 auto supports_date_locale(const Locale&) -> bool;
+auto resolved_month_width(const Locale&, const DateTimeOptions&) -> ref<str>;
 
 inline auto format_parts(const Vec<Part>& parts) -> String {
     String out;
@@ -116,6 +117,41 @@ auto style(Text option) -> unsigned {
 auto width(Text option, unsigned length) -> unsigned {
     if (option.is_empty()) return length == 5 ? 2 : length == 4 ? 1 : 0;
     return option == "narrow"_str ? 2 : option == "long"_str ? 1 : 0;
+}
+
+auto date_locale(const Locale& locale) -> const Data& {
+    auto data = match(locale);
+    return data ? data->get() : table_at(locales, 0);
+}
+
+auto date_pattern(const Data& data, const DateTimeOptions& o) -> Index {
+    auto& dates =
+        table_at(date_patterns, table_at(data.calendars, calendar_set(o.calendar)).patterns);
+    if (! o.date_style.is_empty() && ! o.year_month && ! o.month_day)
+        return table_at(dates, 64 + style(o.date_style));
+    unsigned mask = 0;
+    if (! o.date_style.is_empty())
+        mask = (o.year_month ? 3u : 6u) | (o.date_style == "short"_str ? 0u : 32u);
+    else {
+        if (! o.year.is_empty()) mask |= 1;
+        if (! o.month.is_empty()) mask |= 2;
+        if (! o.day.is_empty()) mask |= 4;
+        if (! o.weekday.is_empty()) mask |= 8;
+        if (! o.era.is_empty()) mask |= 16;
+        if (o.month == "long"_str || o.month == "short"_str || o.month == "narrow"_str) mask |= 32;
+    }
+    return table_at(dates, mask);
+}
+
+auto month_width(const DateTimeOptions& options, unsigned length) -> Text {
+    auto month = options.month;
+    // The matched pattern can put the month suffix in a separate literal.
+    if (length <= 2 || month == "numeric"_str || month == "2-digit"_str) {
+        if (options.calendar == CalendarId::Hebrew) return "long"_str;
+        return length == 2 || month == "2-digit"_str ? "2-digit"_str : "numeric"_str;
+    }
+    if (! month.is_empty()) return month;
+    return length == 5 ? "narrow"_str : length == 4 ? "long"_str : "short"_str;
 }
 
 struct NumberWriter {
@@ -271,14 +307,9 @@ struct Writer {
             }
             case 'L':
             case 'M': {
-                auto month = options.month;
-                bool numeric =
-                    month.is_empty() ? len <= 2 : month == "numeric"_str || month == "2-digit"_str;
-                auto size = width(month, len);
-                if (numeric && id == CalendarId::Hebrew) {
-                    numeric = false;
-                    size    = 1;
-                }
+                auto  month    = month_width(options, len);
+                bool  numeric  = month == "numeric"_str || month == "2-digit"_str;
+                auto  size     = width(month, len);
                 auto  position = numeric ? 0 : size + 1;
                 auto& leap = table_at(table_at(data.lunar, id == CalendarId::Dangi).leap, position);
                 auto  marked =
@@ -344,26 +375,6 @@ struct Writer {
             }
         }
     }
-    auto date_pattern() const -> Index {
-        auto& o = options;
-        auto& dates =
-            table_at(date_patterns, table_at(data.calendars, calendar_set(o.calendar)).patterns);
-        if (! o.date_style.is_empty() && ! o.year_month && ! o.month_day)
-            return table_at(dates, 64 + style(o.date_style));
-        unsigned mask = 0;
-        if (! o.date_style.is_empty())
-            mask = (o.year_month ? 3u : 6u) | (o.date_style == "short"_str ? 0u : 32u);
-        else {
-            if (! o.year.is_empty()) mask |= 1;
-            if (! o.month.is_empty()) mask |= 2;
-            if (! o.day.is_empty()) mask |= 4;
-            if (! o.weekday.is_empty()) mask |= 8;
-            if (! o.era.is_empty()) mask |= 16;
-            if (o.month == "long"_str || o.month == "short"_str || o.month == "narrow"_str)
-                mask |= 32;
-        }
-        return table_at(dates, mask);
-    }
     auto time_pattern() const -> Index {
         bool  twelve = cycle == "h11"_str || cycle == "h12"_str;
         auto& o      = options;
@@ -382,7 +393,7 @@ struct Writer {
         return table_at(data.times, mask);
     }
     auto render() -> Vec<Part> {
-        auto date_index = date_pattern(), time_index = time_pattern();
+        auto date_index = date_pattern(data, options), time_index = time_pattern();
         bool time_present = time_index || options.fractional_second_digits;
         auto time         = [&] {
             pattern(time_index);
@@ -413,10 +424,19 @@ struct Writer {
 
 namespace liintl
 {
+auto resolved_month_width(const Locale& locale, const DateTimeOptions& options) -> ref<str> {
+    if (options.month.is_empty()) return {};
+    using namespace format_data;
+    auto sequence = table_at(patterns, date_pattern(date_locale(locale), options));
+    for (unsigned i = 0; i < sequence.count; ++i) {
+        auto [field, length] = table_at(tokens, sequence.start + i);
+        if (field == 'M' || field == 'L') return month_width(options, length);
+    }
+    return {};
+}
+
 auto format_datetime(const Locale& locale, DateTimeInput input, const DateTimeOptions& options)
     -> Vec<Part> {
-    auto data = format_data::match(locale);
-    if (! data) data = Some(ref<format_data::Data>::from_ref(table_at(format_data::locales, 0)));
     auto cycle  = options.hour_cycle;
     auto digits = options.numbering_system;
     if (cycle.is_empty()) {
@@ -427,12 +447,10 @@ auto format_datetime(const Locale& locale, DateTimeInput input, const DateTimeOp
         auto preferences = locale.preferences("nu"_str);
         digits           = preferences.is_empty() ? "latn"_str : preferences[usize()];
     }
-    return format_data::Writer { data->get(),
-                                 options,
-                                 input,
-                                 fields(options.calendar, input.days),
-                                 format_data::NumberWriter(digits),
-                                 cycle }
+    return format_data::Writer {
+        format_data::date_locale(locale),  options, input, fields(options.calendar, input.days),
+        format_data::NumberWriter(digits), cycle
+    }
         .render();
 }
 } // namespace liintl
