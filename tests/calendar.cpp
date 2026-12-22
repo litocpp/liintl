@@ -23,6 +23,20 @@ TEST(Calendar, RoundTrip) {
     }
 }
 
+TEST(Calendar, GregorianMonths) {
+    using enum CalendarId;
+    auto leap = date_from_fields(Iso, 2000, 2, 29, false).unwrap();
+    for (auto id : { Iso, Gregorian, Japanese, Buddhist, Roc }) {
+        auto date = fields(id, leap);
+        EXPECT_EQ(date.year, id == Buddhist ? 2543 : id == Roc ? 89 : 2000);
+        EXPECT_EQ(date.day_of_year, 60u);
+        EXPECT_EQ(date.days_in_year, 366u);
+        EXPECT_EQ(date.days_in_month, 29u);
+        EXPECT_EQ(date_from_fields(id, date.year, 2, 31, true).unwrap(), leap);
+        EXPECT_TRUE(date_from_fields(id, date.year, 2, 31, false).is_none());
+    }
+}
+
 TEST(Calendar, LeapMonths) {
     using enum CalendarId;
     auto adar = date_from_fields(Hebrew, 5784, 6, 30, false).unwrap();

@@ -211,10 +211,16 @@ constexpr auto asian_year(CalendarId id, I year) -> calendar_data::LunarYear {
     return table_at((id == Dangi ? calendar_data::korea : calendar_data::china), year - 1900);
 }
 
+constexpr auto gregorian_year_offset(CalendarId id) -> I {
+    return id == Buddhist ? 543 : id == Roc ? -1911 : 0;
+}
+
+constexpr auto gregorian_months(CalendarId id) -> bool {
+    return id == Iso || id == Gregorian || id == Japanese || id == Buddhist || id == Roc;
+}
+
 constexpr auto year_start(CalendarId id, I year) -> I {
     switch (id) {
-    case Buddhist: return january(year - 543);
-    case Roc: return january(year + 1911);
     case Indian: return january(year + 78) + 80;
     case Ethioaa: year -= 5500; [[fallthrough]];
     case Ethiopic:
@@ -230,7 +236,7 @@ constexpr auto year_start(CalendarId id, I year) -> I {
     case Hebrew: return hebrew_start(year);
     case Chinese:
     case Dangi: return asian_year(id, year).first;
-    default: return january(year);
+    default: return january(year - gregorian_year_offset(id));
     }
 }
 
@@ -297,8 +303,10 @@ struct Year {
         case Indian: return (month == 1 ? 30 + leap() : month <= 6 ? 31 : 30);
         case Persian: return month <= 6 ? 31 : month < 12 ? 30 : days - 336;
         default:
-            if (month == 2) return 28 + leap();
-            return 30 + ((month + (month > 7)) & 1);
+            return rstd::time::Month::from_number(u8(month))
+                .unwrap()
+                .days_in(i32(number - gregorian_year_offset(id)))
+                .to_primitive();
         }
     }
     constexpr auto ordinal(MonthCode code, bool constrain) const -> Option<unsigned> {
@@ -323,6 +331,13 @@ struct Year {
             if (! constrain) return None();
             day = limit;
         }
+        if (gregorian_months(id))
+            return Some(rstd::time::days_from_calendar_date(
+                            i32(number - gregorian_year_offset(id)),
+                            rstd::time::Month::from_number(u8(month)).unwrap(),
+                            u8(day))
+                            .unwrap()
+                            .to_primitive());
         I result = start + day - 1;
         for (unsigned m = 1; m < month; ++m) result += length(m);
         return Some(result);
@@ -372,6 +387,26 @@ inline auto year_from_era(CalendarId id, ref<str> name, I value) -> Option<I> {
 }
 
 inline auto fields(CalendarId id, I days) -> DateFields {
+    if (gregorian_months(id)) {
+        auto const date   = rstd::time::calendar_date_from_days(i64(days)).unwrap();
+        auto const number = date.year.to_primitive() + gregorian_year_offset(id);
+        auto const month  = date.month.number().to_primitive();
+        auto const day    = date.day.to_primitive();
+        auto const era    = era_at(id, number, month, day);
+        auto const start  = january(date.year.to_primitive());
+        auto const leap   = rstd::time::is_leap_year(date.year);
+        return { number,
+                 month,
+                 day,
+                 { month, false },
+                 era.name,
+                 era.reverse ? 1 - number : number - era.origin,
+                 unsigned(days - start + 1),
+                 date.month.days_in(date.year).to_primitive(),
+                 365u + leap,
+                 12,
+                 leap };
+    }
     Year     year(id, year_of(id, days));
     auto     ordinal = unsigned(days - year.start + 1);
     unsigned day     = ordinal;
