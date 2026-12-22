@@ -45,6 +45,28 @@ TEST(Number, ExactDecimalAndLocalizedParts) {
     EXPECT_EQ(negative_zero.as_str(), "-0 seconds"_str);
 }
 
+TEST(Number, LocalizedUnitsAndCurrencies) {
+    NumberOptions opt;
+    opt.style        = "unit"_str;
+    opt.unit_display = "long"_str;
+    opt.unit         = String::make("minute"_str);
+    auto de          = Locale::parse("de"_str).unwrap();
+    auto result      = rendered(format_number(de, opt, "1"_str));
+    EXPECT_EQ(result.as_str(), "1 Minute"_str);
+    opt.unit = String::make("second"_str);
+    auto fr  = Locale::parse("fr"_str).unwrap();
+    result   = rendered(format_number(fr, opt, "2"_str));
+    EXPECT_EQ(result.as_str(), "2\u00a0secondes"_str);
+    opt.style    = "currency"_str;
+    opt.currency = String::make("JPY"_str);
+    auto ja      = Locale::parse("ja"_str).unwrap();
+    result       = rendered(format_number(ja, opt, "4"_str));
+    EXPECT_EQ(result.as_str(), "￥4"_str);
+    opt.currency = String::make("ZZZ"_str);
+    result       = rendered(format_number(ja, opt, "5"_str));
+    EXPECT_EQ(result.as_str(), "ZZZ\u00a05"_str);
+}
+
 TEST(Number, RangeParts) {
     auto          locale = Locale::parse("en-US"_str).unwrap();
     NumberOptions opt;

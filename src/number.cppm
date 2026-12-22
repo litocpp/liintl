@@ -258,12 +258,12 @@ auto resolve_numbering(Locale& locale, ref<str> requested) -> String {
 namespace liintl::numbers
 {
 auto lookup(Text key) -> Text {
-    unsigned first {}, end = sizeof(entries) / sizeof(entries[0]);
+    unsigned first {}, end = sizeof(values) / sizeof(values[0]);
     while (first < end) {
         unsigned mid   = (first + end) / 2;
-        auto&    entry = table_at(entries, mid);
-        if (entry.key == key) return table_at(strings, entry.index);
-        if (entry.key < key)
+        auto     order = keys.get(mid) <=> key;
+        if (order == 0) return strings.get(table_at(values, mid));
+        if (order < 0)
             first = mid + 1;
         else
             end = mid;
@@ -365,7 +365,7 @@ struct Writer {
         if (! opts.grouping.is_empty() && d.point >= 3 + minimum) {
             int size = (d.point - 4) % row.secondary_group + 1;
             for (int i = 0; i < d.point;) {
-                if (i) emit("group"_str, arabic ? "٬"_str : table_at(strings, row.group));
+                if (i) emit("group"_str, arabic ? "٬"_str : strings.get(row.group));
                 numeric("integer"_str, text.get(usize(i), usize(i + size)).unwrap());
                 i += size;
                 size = d.point - i == 3 ? 3 : row.secondary_group;
@@ -373,18 +373,18 @@ struct Writer {
         } else
             numeric("integer"_str, text.get(usize(), usize(d.point)).unwrap());
         if (text.len() > usize(d.point)) {
-            emit("decimal"_str, arabic ? "٫"_str : table_at(strings, row.decimal));
+            emit("decimal"_str, arabic ? "٫"_str : strings.get(row.decimal));
             numeric("fraction"_str, text.get(usize(d.point), text.len()).unwrap());
         }
         if (opts.notation == "scientific"_str || opts.notation == "engineering"_str) {
-            emit("exponentSeparator"_str, table_at(strings, row.exponential));
-            if (power < 0) emit("exponentMinusSign"_str, table_at(strings, row.minus));
+            emit("exponentSeparator"_str, strings.get(row.exponential));
+            if (power < 0) emit("exponentMinusSign"_str, strings.get(row.minus));
             auto exp = rstd::format("{}", power < 0 ? -power : power);
             numeric("exponentInteger"_str, exp.as_str());
         } else if (opts.notation == "compact"_str && magnitude >= 3) {
             auto& c = table_at(table_at(row.compact, opts.compact == "long"_str),
                                magnitude > 14 ? 11 : magnitude - 3);
-            affix("compact"_str, table_at(strings, plural == "one"_str ? c.single : c.other));
+            affix("compact"_str, strings.get(plural == "one"_str ? c.single : c.other));
         }
     }
 };
@@ -445,9 +445,9 @@ auto format_number(const Locale& locale, const NumberOptions& options, ref<str> 
     if (accounting)
         out.literal("("_str);
     else if (minus)
-        out.emit("minusSign"_str, table_at(strings, row.minus));
+        out.emit("minusSign"_str, strings.get(row.minus));
     else if (plus)
-        out.emit("plusSign"_str, table_at(strings, row.plus));
+        out.emit("plusSign"_str, strings.get(row.plus));
     Text symbol {};
     if (currency) {
         symbol = patterns.currency(options.currency.as_str(), options.currency_display, category);
@@ -457,9 +457,9 @@ auto format_number(const Locale& locale, const NumberOptions& options, ref<str> 
         }
     }
     if (nan)
-        out.emit("nan"_str, table_at(strings, row.nan));
+        out.emit("nan"_str, strings.get(row.nan));
     else if (infinity)
-        out.emit("infinity"_str, table_at(strings, row.infinity));
+        out.emit("infinity"_str, strings.get(row.infinity));
     else
         out.finite(d, power, magnitude, category);
     if (currency && (row.suffix || name)) {
@@ -468,7 +468,7 @@ auto format_number(const Locale& locale, const NumberOptions& options, ref<str> 
     }
     if (percent) {
         if (row.space) out.literal(" "_str);
-        out.emit("percentSign"_str, table_at(strings, row.percent));
+        out.emit("percentSign"_str, strings.get(row.percent));
     }
     if (accounting) out.literal(")"_str);
     out.affix("unit"_str, suffix);
@@ -490,7 +490,7 @@ auto format_number_range(const Locale&        locale,
     Vec<NumberPart> out;
     if (common == a.len() && common == b.len()) {
         out.push(NumberPart { "approximatelySign"_str,
-                              String::make(table_at(number_data::strings, row.approximate)) });
+                              String::make(number_data::strings.get(row.approximate)) });
         for (auto& part : a) out.push(rstd::move(part));
         return out;
     }
@@ -513,7 +513,7 @@ auto format_number_range(const Locale&        locale,
         if (i >= prefix) a[i].source = "startRange"_str;
         out.push(rstd::move(a[i]));
     }
-    auto separator = table_at(number_data::strings, row.range);
+    auto separator = number_data::strings.get(row.range);
     auto text      = space && separator.trim() == separator ? rstd::format(" {} ", separator)
                                                             : String::make(separator);
     out.push(NumberPart { "literal"_str, rstd::move(text) });
